@@ -15,6 +15,9 @@ interface AppContextValue {
   markBrandIntroSeen: () => Promise<void>;
   markTutorialCompleted: () => Promise<void>;
   recordLevelCompletion: (levelId: number, stars: StarCount) => Promise<void>;
+  /** Spec 3.4: retained per level until the player solves it, then destroyed. */
+  saveGhostTrail: (levelId: number, points: readonly number[]) => Promise<void>;
+  clearGhostTrail: (levelId: number) => Promise<void>;
   resetAllProgress: () => Promise<void>;
 }
 
@@ -110,6 +113,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [commitSave]
   );
 
+  const saveGhostTrail = useCallback(
+    async (levelId: number, points: readonly number[]) => {
+      if (!Array.isArray(points) || points.length < 4) return;
+      await commitSave((prev) => ({
+        ...prev,
+        ghostTrails: { ...prev.ghostTrails, [levelId]: Array.from(points) },
+      }));
+    },
+    [commitSave]
+  );
+
+  const clearGhostTrail = useCallback(
+    async (levelId: number) => {
+      await commitSave((prev) => {
+        if (!prev.ghostTrails[levelId]) return prev;
+        const nextTrails = { ...prev.ghostTrails };
+        delete nextTrails[levelId];
+        return { ...prev, ghostTrails: nextTrails };
+      });
+    },
+    [commitSave]
+  );
+
   const resetAllProgress = useCallback(async () => {
     const fresh = await clearSaveData();
     setSaveData(fresh);
@@ -126,6 +152,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         markBrandIntroSeen,
         markTutorialCompleted,
         recordLevelCompletion,
+        saveGhostTrail,
+        clearGhostTrail,
         resetAllProgress,
       }}
     >

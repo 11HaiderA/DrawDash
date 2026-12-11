@@ -25,7 +25,7 @@ export default function SettingsScreen() {
   const [showResetModal, setShowResetModal] = useState(false);
 
   const handleToggle = (
-    key: 'musicEnabled' | 'soundEnabled' | 'hapticsEnabled',
+    key: 'musicEnabled' | 'soundEnabled' | 'hapticsEnabled' | 'musicalInkEnabled' | 'cinematicEnabled',
     value: boolean
   ) => {
     if (key !== 'soundEnabled' || value) {
@@ -87,10 +87,31 @@ export default function SettingsScreen() {
 
             <View style={styles.divider} />
 
+            <View style={styles.divider} />
+
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>Musical Drawing Chimes</Text>
+                <Text style={styles.rowSub}>
+                  Pentatonic ink notes while sketching · fully independent bus
+                </Text>
+              </View>
+              <Switch
+                value={saveData.preferences.musicalInkEnabled}
+                onValueChange={(v) => handleToggle('musicalInkEnabled', v)}
+                trackColor={{ false: Colors.paleIceBlue, true: Colors.brightSkyCyan }}
+                thumbColor={Colors.pureWhite}
+              />
+            </View>
+
+            <View style={styles.divider} />
+
             <View style={styles.row}>
               <View style={styles.rowText}>
                 <Text style={styles.rowLabel}>Sound Effects</Text>
-                <Text style={styles.rowSub}>Drawing, collision, and reward chimes</Text>
+                <Text style={styles.rowSub}>
+                  Bounces, impacts, UI clicks, victory stingers
+                </Text>
               </View>
               <Switch
                 value={saveData.preferences.soundEnabled}
@@ -105,11 +126,31 @@ export default function SettingsScreen() {
             <View style={styles.row}>
               <View style={styles.rowText}>
                 <Text style={styles.rowLabel}>Haptic Feedback</Text>
-                <Text style={styles.rowSub}>Subtle vibration on taps and events</Text>
+                <Text style={styles.rowSub}>Subtle vibrations on draws, hits, and wins</Text>
               </View>
               <Switch
                 value={saveData.preferences.hapticsEnabled}
                 onValueChange={(v) => handleToggle('hapticsEnabled', v)}
+                trackColor={{ false: Colors.paleIceBlue, true: Colors.brightSkyCyan }}
+                thumbColor={Colors.pureWhite}
+              />
+            </View>
+          </Card>
+
+          {/* Cinematic presentation */}
+          <Card style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Cinematics & Motion</Text>
+
+            <View style={styles.row}>
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>Golden Finish Slow-Mo</Text>
+                <Text style={styles.rowSub}>
+                  Bullet-time, camera punch-in, and vignette near the basket
+                </Text>
+              </View>
+              <Switch
+                value={saveData.preferences.cinematicEnabled}
+                onValueChange={(v) => handleToggle('cinematicEnabled', v)}
                 trackColor={{ false: Colors.paleIceBlue, true: Colors.brightSkyCyan }}
                 thumbColor={Colors.pureWhite}
               />

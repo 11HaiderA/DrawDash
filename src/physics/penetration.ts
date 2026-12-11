@@ -1,4 +1,5 @@
 import { PhysicsConfig } from '@/constants/physics';
+import { collectStaticColliderBoxes } from './physicsWorld';
 import { LevelDefinition, LogicalPoint } from '@/types/game';
 
 function clamp(value: number, min: number, max: number): number {
@@ -117,6 +118,7 @@ export function doesStrokePenetrateEnvironment(
   level: LevelDefinition
 ): boolean {
   if (points.length < 2) return false;
+  const staticBoxes = collectStaticColliderBoxes(level);
 
   const strokeRadius = PhysicsConfig.drawingThickness / 2;
   const ballClearance = PhysicsConfig.ballRadius + strokeRadius;
@@ -177,14 +179,15 @@ export function doesStrokePenetrateEnvironment(
       return true;
     }
 
-    // 3. Static teal platform core checks (allow surface bracing within platformContactTolerance)
-    for (const platform of level.platforms) {
-      const cx = platform.x + platform.width / 2;
-      const cy = platform.y + platform.height / 2;
-      const localA = toBoxLocal(a, cx, cy, platform.angleDeg ?? 0);
-      const localB = toBoxLocal(b, cx, cy, platform.angleDeg ?? 0);
-      const halfW = Math.max(2, platform.width / 2 - platformTol);
-      const halfH = Math.max(2, platform.height / 2 - platformTol);
+    // 3. Static teal platform / hazard / spike / mover cores (single shared list so
+    //    physics and validation can never drift apart).
+    for (const box of staticBoxes) {
+      const localA = toBoxLocal(a, box.cx, box.cy, box.angleDeg);
+      const localB = toBoxLocal(b, box.cx, box.cy, box.angleDeg);
+      const tolerance =
+        box.kind === 'hazard' || box.kind === 'spike' ? -strokeRadius + 1 : platformTol;
+      const halfW = Math.max(2, box.width / 2 - tolerance);
+      const halfH = Math.max(2, box.height / 2 - tolerance);
 
       if (segmentIntersectsBox(localA, localB, -halfW, -halfH, halfW, halfH)) {
         return true;
@@ -204,36 +207,6 @@ export function doesStrokePenetrateEnvironment(
     if (level.spinners) {
       for (const spinner of level.spinners) {
         if (distancePointToSegment({ x: spinner.cx, y: spinner.cy }, a, b) < 12 + strokeRadius) {
-          return true;
-        }
-      }
-    }
-
-    // 6. Moving platforms initial footprint core check
-    if (level.movers) {
-      for (const mover of level.movers) {
-        const cx = mover.x + mover.width / 2;
-        const cy = mover.y + mover.height / 2;
-        const localA = toBoxLocal(a, cx, cy, 0);
-        const localB = toBoxLocal(b, cx, cy, 0);
-        const halfW = Math.max(2, mover.width / 2 - platformTol);
-        const halfH = Math.max(2, mover.height / 2 - platformTol);
-        if (segmentIntersectsBox(localA, localB, -halfW, -halfH, halfW, halfH)) {
-          return true;
-        }
-      }
-    }
-
-    // 7. Hazards (cannot draw inside hazard bars)
-    if (level.hazards) {
-      for (const hazard of level.hazards) {
-        const cx = hazard.x + hazard.width / 2;
-        const cy = hazard.y + hazard.height / 2;
-        const localA = toBoxLocal(a, cx, cy, hazard.angleDeg ?? 0);
-        const localB = toBoxLocal(b, cx, cy, hazard.angleDeg ?? 0);
-        const halfW = hazard.width / 2 + strokeRadius - 1;
-        const halfH = hazard.height / 2 + strokeRadius - 1;
-        if (segmentIntersectsBox(localA, localB, -halfW, -halfH, halfW, halfH)) {
           return true;
         }
       }

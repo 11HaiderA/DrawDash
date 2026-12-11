@@ -9,6 +9,8 @@ import { PopupShell } from '../ui/PopupShell';
 interface LevelFailedModalProps {
   visible: boolean;
   levelNumber: number;
+  /** True when a ghost trajectory was recorded and will be shown on retry. */
+  hasGhost?: boolean;
   onRetry: () => void;
   onHome: () => void;
 }
@@ -20,6 +22,7 @@ interface LevelFailedModalProps {
 export function LevelFailedModal({
   visible,
   levelNumber,
+  hasGhost = false,
   onRetry,
   onHome,
 }: LevelFailedModalProps) {
@@ -52,6 +55,20 @@ export function LevelFailedModal({
       <Text style={styles.message}>
         The ball rolled off the notebook. Sketch a new path and try again!
       </Text>
+
+      {hasGhost ? (
+        <View style={styles.ghostHint}>
+          <View style={styles.ghostDots}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <View key={i} style={styles.ghostDot} />
+            ))}
+          </View>
+          <Text style={styles.ghostText}>
+            Ghost line locked in — your last path is faintly drawn on the notebook.
+            Trace over it with a smarter ramp.
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.actions}>
         <Button
@@ -102,5 +119,34 @@ const styles = StyleSheet.create({
   actions: {
     width: '100%',
     gap: Spacing.md,
+  },
+  ghostHint: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: '#EFF8F9',
+    borderWidth: 1.5,
+    borderColor: '#CDE7EB',
+    borderRadius: 16,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    marginBottom: Spacing.lg,
+  },
+  ghostDots: {
+    flexDirection: 'row',
+    gap: 3,
+  },
+  ghostDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.ghostTealSolid,
+    opacity: 0.55,
+  },
+  ghostText: {
+    flex: 1,
+    ...Typography.caption,
+    color: '#0B4F5C',
   },
 });

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSharedValue } from 'react-native-reanimated';
+import { CinematicOverlay } from '@/components/gameplay/CinematicOverlay';
 import { FinaleCompletedModal } from '@/components/gameplay/FinaleCompletedModal';
 import { InkMeter, evaluatePreviewStars } from '@/components/gameplay/InkMeter';
 import { LevelCompletedModal } from '@/components/gameplay/LevelCompletedModal';
@@ -15,13 +17,21 @@ import { PlayfieldViewport } from '@/components/gameplay/PlayfieldViewport';
 import { Button } from '@/components/ui/Button';
 import { PauseIcon, RestartIcon, UndoIcon } from '@/components/ui/Icons';
 import { NotebookBackground } from '@/components/ui/NotebookBackground';
-import { TOTAL_LEVELS } from '@/constants/worlds';
+import { LOGICAL_PLAYFIELD } from '@/constants/playfield';
+import { TOTAL_LEVELS, getWorldForLevel } from '@/constants/worlds';
 import { getLevelById } from '@/levels';
 import { useApp } from '@/context/AppContext';
 import { AudioService } from '@/services/audio';
 import { HapticService } from '@/services/haptics';
 import { Colors, FontFamilies, Radii, Shadows, Spacing, TouchTarget, Typography } from '@/theme';
-import { GameSessionState, InkMeterSnapshot, StarCount } from '@/types/game';
+import {
+  GameSessionState,
+  InkMeterSnapshot,
+  LevelMeta,
+  LogicalPoint,
+  StarCount,
+} from '@/types/game';
+import { getLevelMeta } from '@/levels/meta';
 
 const INITIAL_INK: InkMeterSnapshot = {
   activeInk: 0,
@@ -51,6 +61,25 @@ export default function GameplayScreen() {
   const sessionStateRef = useRef<GameSessionState>('READY');
   const prePauseStateRef = useRef<'READY' | 'SIMULATING'>('READY');
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveGhostTrail, clearGhostTrail } = useApp();
+
+  // Ghost trajectory source: the persisted failed run for this level (Spec 3.4).
+  const ghostTrail = useMemo(
+    () => saveData.ghostTrails[levelId] ?? [],
+    [levelId, saveData.ghostTrails]
+  );
+  const meta: LevelMeta = useMemo(() => getLevelMeta(level), [level]);
+  const world = useMemo(() => getWorldForLevel(levelId), [levelId]);
+
+  // Cinematic channels (vignette / bullet-time pill / landing flash).
+  const vignette = useSharedValue(0);
+  const slowMoLabel = useSharedValue(0);
+  const impactFlash = useSharedValue(0);
+  const cinematicChannels = useMemo(
+    () => ({ vignette, label: slowMoLabel, flash: impactFlash }),
+    [vignette, slowMoLabel, impactFlash]
+  );
+  const [isCinematic, setIsCinematic] = useState(false);
 
   const [sessionState, setSessionState] = useState<GameSessionState>('READY');
   sessionStateRef.current = sessionState;
@@ -174,28 +203,42 @@ export default function GameplayScreen() {
     AudioService.playLevelComplete();
     void HapticService.success(saveData.preferences.hapticsEnabled);
     void recordLevelCompletion(level.id, earned);
+    // Spec 3.4: a success destroys the stored failed-run ghost.
+    physicsRef.current?.flushGhost();
+    void clearGhostTrail(level.id);
   }, [
     inkSnapshot,
     level.id,
     level.inkThresholds,
     recordLevelCompletion,
+    clearGhostTrail,
     saveData.preferences.hapticsEnabled,
   ]);
 
-  const handleFailed = useCallback(() => {
-    if (
-      sessionStateRef.current === 'COMPLETED' ||
-      sessionStateRef.current === 'FAILED'
-    ) {
-      return;
-    }
-    sessionStateRef.current = 'FAILED';
-    setSessionState('FAILED');
-    AudioService.playLevelFail();
-    void HapticService.warning(saveData.preferences.hapticsEnabled);
-  }, [saveData.preferences.hapticsEnabled]);
+  const handleFailed = useCallback(
+    (info?: { failedByBounds: boolean; ghost: number[] }) => {
+      if (
+        sessionStateRef.current === 'COMPLETED' ||
+        sessionStateRef.current === 'FAILED'
+      ) {
+        return;
+      }
+      sessionStateRef.current = 'FAILED';
+      setSessionState('FAILED');
+      setIsCinematic(false);
+      AudioService.playLevelFail();
+      void HapticService.warning(saveData.preferences.hapticsEnabled);
+      // Ghost line survives the reset so the next attempt can study the miss.
+      if (info?.ghost && info.ghost.length >= 4) {
+        void saveGhostTrail(level.id, info.ghost);
+      }
+    },
+    [level.id, saveData.preferences.hapticsEnabled, saveGhostTrail]
+  );
 
   const handleGoHome = () => {
+    // Spec 3.4: leaving the level drops the in-memory ghost buffer.
+    physicsRef.current?.flushGhost();
     setSessionState('MENU');
     router.replace('/menu');
   };
@@ -214,13 +257,45 @@ export default function GameplayScreen() {
   return (
     <NotebookBackground showMarginLine={false}>
       <SafeAreaView style={styles.safeArea}>
+        {/* Level identity: world tag + puzzle name + teachable objective */}
+        <View style={styles.identityBar}>
+          <View style={styles.worldTag}>
+            <Text style={styles.worldTagText}>
+              W{world.id} · {world.name.toUpperCase()}
+            </Text>
+          </View>
+          <Text style={styles.levelTitle} numberOfLines={1}>
+            {level.id}. {level.title}
+          </Text>
+          {level.objective ? (
+            <Text style={styles.levelObjective} numberOfLines={1}>
+              {level.objective}
+            </Text>
+          ) : null}
+        </View>
+
         {/* Top Header */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, isCinematic && styles.topBarDim]}>
           <View style={styles.levelBadge}>
             <Text style={styles.levelBadgeText}>LVL {level.id}</Text>
           </View>
 
           <InkMeter ink={inkSnapshot} thresholds={level.inkThresholds} />
+
+          <View style={[styles.pauseWrap, isCinematic && styles.chromeFaded]}>
+          <Pressable
+            onPress={() => {
+              AudioService.playClick();
+              void HapticService.light(saveData.preferences.hapticsEnabled);
+              pauseGame();
+            }}
+            style={styles.pauseBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Pause Game"
+          >
+            <PauseIcon size={20} color={Colors.deepCeruleanTeal} />
+          </Pressable>
+          </View>
 
           <Pressable
             onPress={() => {
@@ -245,12 +320,16 @@ export default function GameplayScreen() {
                 level={level}
                 transform={transform}
                 sessionState={sessionState}
+                ghostTrail={ghostTrail}
                 onFirstStrokeReleased={handleFirstStrokeReleased}
                 onInkChange={setInkSnapshot}
                 onStrokeRejected={handleStrokeRejected}
                 onInactivityChange={setShowInactivityHint}
                 onCompleted={handleCompleted}
                 onFailed={handleFailed}
+                onCinematicChange={setIsCinematic}
+                onBurst={() => undefined}
+                cinematicChannels={cinematicChannels}
               />
             )}
           </PlayfieldViewport>
@@ -272,6 +351,12 @@ export default function GameplayScreen() {
               </Text>
             </View>
           ) : null}
+
+          <CinematicOverlay
+            vignetteOpacity={vignette}
+            slowMoLabelOpacity={slowMoLabel}
+            impactFlash={impactFlash}
+          />
         </View>
 
         {/* Bottom Controls (Restart & Undo — no Hints in v1.0) */}
@@ -312,6 +397,8 @@ export default function GameplayScreen() {
         <LevelCompletedModal
           visible={sessionState === 'COMPLETED' && !isFinale}
           levelNumber={level.id}
+          levelTitle={level.title}
+          nextLevelTitle={getLevelById(level.id + 1).title}
           stars={earnedStars}
           attemptInk={inkSnapshot.attemptInk}
           hasNextLevel={level.id < TOTAL_LEVELS}
@@ -329,6 +416,7 @@ export default function GameplayScreen() {
         <LevelFailedModal
           visible={sessionState === 'FAILED'}
           levelNumber={level.id}
+          hasGhost={ghostTrail.length >= 4}
           onRetry={handleRestart}
           onHome={handleGoHome}
         />
@@ -348,6 +436,42 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xs,
+  },
+  identityBar: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+    alignItems: 'flex-start',
+    gap: 2,
+  },
+  worldTag: {
+    backgroundColor: Colors.tealSoft,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 2,
+  },
+  worldTagText: {
+    fontFamily: FontFamilies.bodyExtraBold,
+    fontSize: 9.5,
+    letterSpacing: 1.1,
+    color: Colors.deepCeruleanTeal,
+  },
+  levelTitle: {
+    fontFamily: FontFamilies.displaySemiBold,
+    fontSize: 17,
+    color: '#06343F',
+  },
+  levelObjective: {
+    ...Typography.caption,
+    color: Colors.blackMuted,
+  },
+  topBarDim: {
+    opacity: 0.92,
+  },
+  pauseWrap: {
+    opacity: 1,
+  },
+  chromeFaded: {
+    opacity: 0.55,
   },
   levelBadge: {
     minHeight: TouchTarget.minSize,

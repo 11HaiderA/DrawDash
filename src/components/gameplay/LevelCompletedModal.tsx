@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { AudioService } from '@/services/audio';
-import { Colors, Radii, Spacing, Typography } from '@/theme';
+import { Colors, FontFamilies, Radii, Spacing, Typography } from '@/theme';
 import { StarCount } from '@/types/game';
 import { Button } from '../ui/Button';
 import { HomeIcon, PlayIcon, RestartIcon, StarGlyph } from '../ui/Icons';
@@ -19,6 +19,9 @@ import { PopupShell } from '../ui/PopupShell';
 interface LevelCompletedModalProps {
   visible: boolean;
   levelNumber: number;
+  levelTitle?: string;
+  /** One-line preview of the NEXT puzzle, so finishing feels like unlocking progress. */
+  nextLevelTitle?: string;
   stars: StarCount;
   attemptInk: number;
   hasNextLevel: boolean;
@@ -39,6 +42,8 @@ const CELEBRATION_CONFETTI = [
 export function LevelCompletedModal({
   visible,
   levelNumber,
+  levelTitle,
+  nextLevelTitle,
   stars,
   attemptInk,
   hasNextLevel,
@@ -133,6 +138,7 @@ export function LevelCompletedModal({
         <Text style={styles.kicker}>LEVEL {levelNumber}</Text>
       </View>
       <Text style={styles.title}>LEVEL CLEARED!</Text>
+      {levelTitle ? <Text style={styles.levelName}>{levelTitle}</Text> : null}
 
       <View style={styles.starsTray}>
         <Animated.View style={star1Style}>
@@ -172,10 +178,19 @@ export function LevelCompletedModal({
         </View>
       </View>
 
+      {hasNextLevel && nextLevelTitle ? (
+        <View style={styles.nextUpCard}>
+          <Text style={styles.nextUpKicker}>NEXT UP</Text>
+          <Text style={styles.nextUpTitle}>
+            {levelNumber + 1}. {nextLevelTitle}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.actions}>
         {hasNextLevel ? (
           <Button
-            label="Next Level"
+            label="Next Challenge"
             onPress={onNextLevel}
             variant="primary"
             size="lg"
@@ -226,6 +241,34 @@ const styles = StyleSheet.create({
     color: '#06343F',
     marginTop: Spacing.sm,
     textAlign: 'center',
+  },
+  levelName: {
+    ...Typography.caption,
+    color: Colors.blackMuted,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  nextUpCard: {
+    width: '100%',
+    backgroundColor: Colors.tealSoft,
+    borderWidth: 1.5,
+    borderColor: '#CBE6EA',
+    borderRadius: 14,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    marginBottom: Spacing.md,
+    gap: 2,
+  },
+  nextUpKicker: {
+    ...Typography.badge,
+    color: Colors.deepCeruleanTeal,
+    letterSpacing: 1.2,
+    fontSize: 9,
+  },
+  nextUpTitle: {
+    fontFamily: FontFamilies.displaySemiBold,
+    fontSize: 15,
+    color: '#06343F',
   },
   starsTray: {
     width: '100%',

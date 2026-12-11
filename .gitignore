@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Local level-authoring scratch space + compiled test bundles
+.author/
+.tmp-solutions/
+.tmp-test-build/

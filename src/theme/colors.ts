@@ -27,4 +27,17 @@ export const Colors = {
   /** Golden trophy accent reserved strictly for the Level 60 Finale trophy */
   trophyGold: '#F4B400',
   trophyGoldHighlight: '#FFE066',
+
+  /* ---- Cinematic Juice accents (Spec v1.0) ---- */
+  /** Ghost trajectory trail — muted pale teal at 22% alpha (Spec 3.3) */
+  ghostTeal: 'rgba(0, 143, 163, 0.22)',
+  ghostTealSolid: '#008FA3',
+  /** Celebration star-burst gold (Spec 2.3) */
+  burstGold: '#FFB800',
+  /** Laser hazard red-violet used only for hazard teeth/scan lines */
+  hazardCoral: '#FF6B6B',
+  hazardGlow: 'rgba(255, 107, 107, 0.22)',
+  /** Anti-gravity / flip zone accent (reuse deep teal, low alpha) */
+  gravityZone: 'rgba(0, 196, 230, 0.10)',
+  goalGold: '#FFD34D',
 } as const;

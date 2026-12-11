@@ -57,10 +57,30 @@ export function PauseModal({
         </View>
         <View style={styles.rowDivider} />
         <View style={styles.soundRow}>
+          <Text style={styles.soundLabel}>Musical Ink</Text>
+          <Switch
+            value={saveData.preferences.musicalInkEnabled}
+            onValueChange={(value) => void updatePreferences({ musicalInkEnabled: value })}
+            trackColor={{ false: '#D5E8EE', true: Colors.brightSkyCyan }}
+            thumbColor={Colors.pureWhite}
+          />
+        </View>
+        <View style={styles.rowDivider} />
+        <View style={styles.soundRow}>
           <Text style={styles.soundLabel}>Sound Effects</Text>
           <Switch
             value={saveData.preferences.soundEnabled}
             onValueChange={(value) => void updatePreferences({ soundEnabled: value })}
+            trackColor={{ false: '#D5E8EE', true: Colors.brightSkyCyan }}
+            thumbColor={Colors.pureWhite}
+          />
+        </View>
+        <View style={styles.rowDivider} />
+        <View style={styles.soundRow}>
+          <Text style={styles.soundLabel}>Cinematic Slow-Mo</Text>
+          <Switch
+            value={saveData.preferences.cinematicEnabled}
+            onValueChange={(value) => void updatePreferences({ cinematicEnabled: value })}
             trackColor={{ false: '#D5E8EE', true: Colors.brightSkyCyan }}
             thumbColor={Colors.pureWhite}
           />

@@ -4,6 +4,13 @@ import {
   setAudioModeAsync,
 } from 'expo-audio';
 import { UserPreferences } from '@/types/progress';
+import {
+  PENTATONIC_NOTE_KEYS,
+  PentatonicNoteKey,
+  noteForKey,
+} from './pentatonic';
+
+export type { PentatonicNoteKey } from './pentatonic';
 
 export type SoundEffectKey =
   | 'click'
@@ -13,18 +20,6 @@ export type SoundEffectKey =
   | 'levelComplete'
   | 'levelFail'
   | 'starReward';
-
-export type PentatonicNoteKey =
-  | 'c4'
-  | 'd4'
-  | 'g4'
-  | 'a4'
-  | 'd5'
-  | 'e5'
-  | 'g5'
-  | 'a5'
-  | 'c6'
-  | 'd6';
 
 const SFX_SOURCES: Record<SoundEffectKey, number> = {
   click: require('../../assets/audio/click.wav'),
@@ -49,87 +44,131 @@ const PENTATONIC_SOURCES: Record<PentatonicNoteKey, number> = {
   d6: require('../../assets/audio/ink_d6.wav'),
 };
 
-/** Top-to-bottom 5-band C Major Pentatonic pitch pairs per spec Section 4.3 */
-const PENTATONIC_BANDS: [PentatonicNoteKey, PentatonicNoteKey][] = [
-  ['c6', 'd6'], // Top 20%
-  ['g5', 'a5'], // Upper-Mid
-  ['d5', 'e5'], // Center
-  ['g4', 'a4'], // Lower-Mid
-  ['c4', 'd4'], // Bottom 20%
-];
-
 const BGM_SOURCE: number = require('../../assets/audio/bgm_loop.wav');
 
 const COLLISION_COOLDOWN_MS = 110;
 const MIN_COLLISION_SPEED = 1.2;
+/** Minimum gap between chimes so fast arpeggios still read as individual notes. */
+const MIN_NOTE_GAP_MS = 34;
 
+/**
+ * Four independent mixer buses (Spec 5.1):
+ *  - Master SFX  (`soundEnabled`)
+ *  - Musical Ink (`musicalInkEnabled`)
+ *  - Ambiance    (`musicEnabled`)
+ *  - Haptics are handled by HapticService.
+ * Silent-mode compliance comes from `setAudioModeAsync({ playsInSilentMode: false })`:
+ * the OS mute switch / silent ringer wins, we never override it.
+ */
 class DrawDashAudioManager {
   private initialized = false;
   private sfxPlayers: Partial<Record<SoundEffectKey, AudioPlayer>> = {};
   private pentatonicPools: Partial<Record<PentatonicNoteKey, [AudioPlayer, AudioPlayer]>> = {};
   private pentatonicVoiceToggle: Partial<Record<PentatonicNoteKey, 0 | 1>> = {};
-  private pentatonicStepIndex = 0;
   private bgmPlayer: AudioPlayer | null = null;
   private soundEnabled = true;
   private musicalInkEnabled = true;
   private musicEnabled = true;
   private appActive = true;
   private lastCollisionAt = 0;
+  private lastNoteAt = 0;
+  private bgmDuck: number | null = null;
+  private slowMotion = false;
+  private initPromise: Promise<void> | null = null;
 
   async init(prefs: UserPreferences): Promise<void> {
-    this.soundEnabled = prefs.soundEnabled;
-    this.musicalInkEnabled = prefs.musicalInkEnabled;
-    this.musicEnabled = prefs.musicEnabled;
+    this.applyPreferences(prefs);
 
     if (this.initialized) {
       this.syncMusicPlayback();
       return;
     }
-
-    try {
-      await setAudioModeAsync({
-        playsInSilentMode: false,
-        shouldPlayInBackground: false,
-        interruptionMode: 'duckOthers',
-      });
-
-      (Object.keys(SFX_SOURCES) as SoundEffectKey[]).forEach((key) => {
-        const player = createAudioPlayer(SFX_SOURCES[key]);
-        player.volume = key === 'collision' ? 0.55 : 0.7;
-        this.sfxPlayers[key] = player;
-      });
-
-      // Pre-decode dual voices per pentatonic note for smooth non-clipping melodic arpeggios
-      (Object.keys(PENTATONIC_SOURCES) as PentatonicNoteKey[]).forEach((note) => {
-        const p0 = createAudioPlayer(PENTATONIC_SOURCES[note]);
-        const p1 = createAudioPlayer(PENTATONIC_SOURCES[note]);
-        p0.volume = 0.42;
-        p1.volume = 0.42;
-        this.pentatonicPools[note] = [p0, p1];
-        this.pentatonicVoiceToggle[note] = 0;
-      });
-
-      const bgm = createAudioPlayer(BGM_SOURCE);
-      bgm.loop = true;
-      bgm.volume = 0.24;
-      this.bgmPlayer = bgm;
-      this.initialized = true;
-      this.syncMusicPlayback();
-    } catch {
-      // Gracefully degrade if audio subsystem is unavailable (e.g. headless/web restrictions)
+    if (this.initPromise) {
+      await this.initPromise;
+      return;
     }
+
+    this.initPromise = (async () => {
+      try {
+        await setAudioModeAsync({
+          playsInSilentMode: false,
+          shouldPlayInBackground: false,
+          interruptionMode: 'duckOthers',
+        });
+
+        (Object.keys(SFX_SOURCES) as SoundEffectKey[]).forEach((key) => {
+          const player = createAudioPlayer(SFX_SOURCES[key]);
+          player.volume = key === 'collision' ? 0.55 : 0.7;
+          this.sfxPlayers[key] = player;
+        });
+
+        // Pre-decode dual voices per pentatonic note for smooth non-clipping
+        // melodic arpeggios (Spec 7: pre-decoded pools, < 25 ms touch-to-sound).
+        PENTATONIC_NOTE_KEYS.forEach((note) => {
+          const p0 = createAudioPlayer(PENTATONIC_SOURCES[note]);
+          const p1 = createAudioPlayer(PENTATONIC_SOURCES[note]);
+          p0.volume = 0.46;
+          p1.volume = 0.46;
+          this.pentatonicPools[note] = [p0, p1];
+          this.pentatonicVoiceToggle[note] = 0;
+        });
+
+        const bgm = createAudioPlayer(BGM_SOURCE);
+        bgm.loop = true;
+        bgm.volume = 0.22;
+        this.bgmPlayer = bgm;
+        this.initialized = true;
+        this.syncMusicPlayback();
+      } catch {
+        // Gracefully degrade if audio subsystem is unavailable (headless/web restrictions)
+      } finally {
+        this.initPromise = null;
+      }
+    })();
+
+    await this.initPromise;
   }
 
-  syncPreferences(prefs: UserPreferences): void {
+  private applyPreferences(prefs: UserPreferences): void {
     this.soundEnabled = prefs.soundEnabled;
     this.musicalInkEnabled = prefs.musicalInkEnabled;
     this.musicEnabled = prefs.musicEnabled;
+  }
+
+  syncPreferences(prefs: UserPreferences): void {
+    this.applyPreferences(prefs);
     this.syncMusicPlayback();
   }
 
   setAppActive(active: boolean): void {
     this.appActive = active;
+    if (!active && this.bgmPlayer?.playing) {
+      try {
+        this.bgmPlayer.pause();
+      } catch {
+        /* ignore */
+      }
+    }
     this.syncMusicPlayback();
+  }
+
+  /** Golden Finish: duck the BGM ~35% while the world is in bullet-time. */
+  setSlowMotion(active: boolean): void {
+    if (this.slowMotion === active) return;
+    this.slowMotion = active;
+    this.syncBgmLoudness();
+  }
+
+  private syncBgmLoudness(): void {
+    if (!this.bgmPlayer) return;
+    const target = this.slowMotion ? 0.11 : 0.22;
+    if (this.bgmDuck === target) return;
+    this.bgmDuck = target;
+    try {
+      this.bgmPlayer.volume = target;
+    } catch {
+      /* ignore */
+    }
   }
 
   private syncMusicPlayback(): void {
@@ -139,6 +178,7 @@ class DrawDashAudioManager {
         if (!this.bgmPlayer.playing) {
           this.bgmPlayer.play();
         }
+        this.syncBgmLoudness();
       } else if (this.bgmPlayer.playing) {
         this.bgmPlayer.pause();
       }
@@ -164,23 +204,10 @@ class DrawDashAudioManager {
     }
   }
 
-  /**
-   * Plays a warm kalimba/marimba C-Major pentatonic note mapped to vertical canvas Y.
-   * Governed strictly by the independent Musical Ink bus (`musicalInkEnabled`).
-   */
-  playPentatonicNote(logicalY: number, playfieldHeight = 700): void {
-    if (!this.musicalInkEnabled || !this.appActive) return;
-    const clampedRatio = Math.max(0, Math.min(0.9999, logicalY / Math.max(1, playfieldHeight)));
-    const bandIndex = Math.min(
-      PENTATONIC_BANDS.length - 1,
-      Math.floor(clampedRatio * PENTATONIC_BANDS.length)
-    );
-    const pair = PENTATONIC_BANDS[bandIndex];
-    // Split upper vs lower half within band or alternate cleanly for smooth horizontal glides
-    const intraBand = clampedRatio * PENTATONIC_BANDS.length - bandIndex;
-    const noteKey =
-      intraBand < 0.35 ? pair[1] : intraBand > 0.65 ? pair[0] : pair[this.pentatonicStepIndex % 2];
-    this.pentatonicStepIndex = (this.pentatonicStepIndex + 1) % 2;
+  private playNote(noteKey: PentatonicNoteKey): void {
+    const now = Date.now();
+    if (now - this.lastNoteAt < MIN_NOTE_GAP_MS) return;
+    this.lastNoteAt = now;
 
     const pool = this.pentatonicPools[noteKey];
     if (!pool) return;
@@ -197,12 +224,27 @@ class DrawDashAudioManager {
     }
   }
 
+  /**
+   * Plays a warm kalimba/marimba C-Major pentatonic note mapped to vertical canvas Y.
+   * Governed strictly by the independent Musical Ink bus (`musicalInkEnabled`).
+   */
+  playPentatonicNote(logicalY: number, playfieldHeight: number = 700): void {
+    if (!this.musicalInkEnabled || !this.appActive) return;
+    this.playNote(noteForKey(logicalY, this.lastCollisionAt + this.lastNoteAt, playfieldHeight));
+  }
+
+  /** Deterministic variant used by the drawing gesture (distance-paced). */
+  playNoteKey(noteKey: PentatonicNoteKey): void {
+    if (!this.musicalInkEnabled || !this.appActive) return;
+    this.playNote(noteKey);
+  }
+
   playClick(): void {
     this.playSfx('click', 0.55);
   }
 
   playDraw(): void {
-    this.playSfx('draw', 0.42);
+    this.playSfx('draw', 0.38);
   }
 
   playCollision(impactSpeed: number): void {
@@ -216,6 +258,11 @@ class DrawDashAudioManager {
 
   playTargetEnter(): void {
     this.playSfx('targetEnter', 0.65);
+  }
+
+  /** Golden Finish climax stinger, played the instant slow-mo engages. */
+  playSlowMotionCue(): void {
+    this.playSfx('targetEnter', 0.42);
   }
 
   playLevelComplete(): void {

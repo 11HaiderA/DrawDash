@@ -73,4 +73,41 @@ export const PhysicsConfig = {
   /** Gentle inactivity restart suggestion delay (never auto-fails) */
   inactivitySuggestionMs: 8000,
   inactivitySpeedThreshold: 0.25,
+
+  /* ---------------------------------------------------------------------
+   * Cinematic Juice & Audio-Visual Tension System (Spec v1.0)
+   * ------------------------------------------------------------------- */
+
+  /** Time dilation interpolation (Spec 2.3): 1.0x -> 0.30x over 120ms, back over 100ms */
+  bullseyeEnterDurationMs: 120,
+  bullseyeExitDurationMs: 100,
+
+  /** Camera focus framing (Spec 2.3) */
+  bullseyeCameraMinZoom: 1.08,
+  bullseyeCameraMaxZoom: 1.12,
+  bullseyeCameraZoomResponseMs: 180,
+  vignetteMaxOpacity: 0.25,
+  vignetteOuterFraction: 0.15,
+
+  /** Jelly basket squash & stretch (Spec 2.3) */
+  jellySquashDurationMs: 240,
+  jellySquashScaleX: 1.15,
+  jellySquashScaleY: 0.8,
+
+  /** Star-burst particle wave from the basket rim (Spec 2.3) */
+  burstParticleMin: 16,
+  burstParticleMax: 24,
+  burstParticleLifetimeMs: [520, 860] as const,
+
+  /** Ghost line trajectory buffer (Spec 3.2) */
+  ghostSampleFrames: 3,
+  ghostMinPointDistance: 6,
+  ghostMaxPoints: 200,
+  ghostMinBallSpeed: 0.5,
+  ghostFadeDurationMs: 300,
+
+  /** Musical ink note pacing (Spec 4.4) */
+  inkNoteSpacingMin: 45,
+  inkNoteSpacingMax: 55,
 } as const;
+
