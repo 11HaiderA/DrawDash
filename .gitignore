@@ -44,3 +44,6 @@ yarn-error.*
 .author/
 .tmp-solutions/
 .tmp-test-build/
+
+# Staged at startup by tools/stage-web-canvaskit.mjs (7.8 MB)
+public/canvaskit.wasm
